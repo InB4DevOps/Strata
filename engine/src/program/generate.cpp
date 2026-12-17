@@ -20141,7 +20141,7 @@ int main(int argc, char** argv) {
                                                            draft_geometry, upto, false, e) ||
                     cudaDeviceSynchronize() != cudaSuccess)
                     return false;
-                slot_mtp[(size_t) b]->set_prompt_len(upto);
+                slot_mtp[(size_t) b]->restore_prompt(upto, ids.data(), upto);
             }
             return true;
         };
@@ -20229,7 +20229,7 @@ int main(int argc, char** argv) {
                     !strata::core::conversation_kv_restore(image, mtp.kv_state(), draft_geometry, upto, false, e) ||
                     cudaDeviceSynchronize() != cudaSuccess)
                     return false;
-                mtp.set_prompt_len(upto);
+                mtp.restore_prompt(upto, at ? at->ids.data() : bs[(size_t) b].ids.data(), upto);
             }
             return true;
         };
@@ -23809,7 +23809,7 @@ int main(int argc, char** argv) {
                             return 1;
                         }
                         if (from_ck) slot_mtp[(size_t) b]->kv_restore(rd_from);
-                        slot_mtp[(size_t) b]->set_prompt_len(n);
+                        slot_mtp[(size_t) b]->restore_prompt(n, ids.data(), rd_from);
                     }
                     const strata::kernels::SamplerParams rd_sp = request_sampling();
                     bs[(size_t) b].pad_ready = false;
@@ -24818,7 +24818,7 @@ int main(int argc, char** argv) {
             if (use_mtp && resume > 0 && reread_to <= 0) mtp.kv_restore(resume);
             tr("request", n, geni ? 1 : 0);
             req_times = ReqTimes{};
-            if (use_mtp) mtp.set_prompt_len(n);
+            if (use_mtp) mtp.restore_prompt(n, ids.data(), resume);
             // KVA: the draft layer's first real cell for the state this request continues from (0 for a cold read - the
             // first segment raises it if KVA approximates it - and for any state no KVA read produced)
             if (use_mtp && mtp.cell_floor_enabled())

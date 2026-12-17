@@ -6,6 +6,7 @@
 #include "strata/core/dispatch_stats.hpp"
 #include "strata/core/defaults_026.hpp"
 #include "strata/core/q4_opt.hpp"
+#include "strata/core/gb10_q4.hpp"
 #define STRATA_Q81_FASTMATH_DIV 1   // #3948: the q8_1 tails divide as native_mmvq.cu (--use_fast_math) does, see q8_1_finite.hpp
 #include "strata/kernels/q8_1_finite.hpp"   // #606: q8_1_ds
 #include "strata/core/geometry.hpp"
@@ -5620,7 +5621,7 @@ static int hc_q8_bf16tc_mode() {
 #endif
 }
 
-// STRATA_GR_DOWN_RPW=1|2|4 (default 1 for T = 1, 4 for windows; the variable sets every T): rows per warp of the down kernel; fewer rows per warp = more blocks (the T = 1 decode read runs 72 blocks on a 170-SM card).  The per-row arithmetic does not depend on it.
+// STRATA_GR_DOWN_RPW=1|2|4 sets rows per warp for every T (otherwise gr_down_rpw_default).
 // STRATA_GR_DOWN_NOSPILL=1 (opt-in, default 0, CUDA only): zero-spill 0-ULP per-T schedule when STRATA_GR_DOWN_RPW is unset (T=1 orig rpw=1, T=2 nospill rpw=1 prefetch, T=3..7 orig rpw=2, T=8 nospill rpw=2 streaming; STACK:0 LOCAL:0 on sm_86 and sm_120).
 template <int T>
 static void launch_down_fast_pfs(const GrMulti& m, float* part, float* ssg, cudaStream_t st) {
@@ -5630,12 +5631,13 @@ static void launch_down_fast_pfs(const GrMulti& m, float* part, float* ssg, cuda
         const int x = std::atoi(v);
         return (x == 1 || x == 2) ? x : 4;
     }();
+    bool gb10_q4 = false;
 #if !defined(__HIPCC__)
-    static const bool nospill_env = [] {
+    static const int nospill_env = [] {
         const char* v = std::getenv("STRATA_GR_DOWN_NOSPILL");
-        return v != nullptr && v[0] == '1';
+        return v == nullptr ? -1 : int(v[0] == '1');
     }();
-    if (rpw_env < 0 && nospill_env) {
+    if (rpw_env < 0 && nospill_env == 1) {
         if constexpr (T == 1) {
             gr_down_q8_fast_kernel<1, 1, true><<<dim3(LR / (WARPS * 1) + 1, Q8_NKC), THREADS, 0, st>>>(m, part, ssg);
         } else if constexpr (T == 2) {
@@ -5647,8 +5649,10 @@ static void launch_down_fast_pfs(const GrMulti& m, float* part, float* ssg, cuda
         }
         return;
     }
+    if constexpr (T == 2 || T == 3)
+        gb10_q4 = rpw_env < 0 && nospill_env < 0 && strata::core::gb10_q4_active();
 #endif
-    const int rpw = (rpw_env > 0) ? rpw_env : (T == 1 ? 1 : 4);
+    const int rpw = (rpw_env > 0) ? rpw_env : strata::gr_down_rpw_default(T, gb10_q4);
     if (rpw == 2) gr_down_q8_fast_kernel<T, 2, true><<<dim3(LR / (WARPS * 2) + 1, Q8_NKC), THREADS, 0, st>>>(m, part, ssg);
     else if (rpw == 1) gr_down_q8_fast_kernel<T, 1, true><<<dim3(LR / (WARPS * 1) + 1, Q8_NKC), THREADS, 0, st>>>(m, part, ssg);
     else gr_down_q8_fast_kernel<T, 4, true><<<dim3(LR / (WARPS * 4) + 1, Q8_NKC), THREADS, 0, st>>>(m, part, ssg);

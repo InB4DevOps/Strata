@@ -1,6 +1,8 @@
 // src/core/mtp.cpp - see include/strata/core/mtp.hpp.
 #include "strata/core/mtp.hpp"
 #include "strata/core/mtp_head_rule.hpp"
+#include "strata/core/pinned.hpp"
+#include "strata/core/gb10_q4.hpp"
 #include "strata/core/pin_budget.hpp"
 #include "strata/core/per_device_flag.hpp"
 #include "strata/kernels/qsa_prompt_attn.hpp"
@@ -1409,11 +1411,18 @@ bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float
                 dhead_packed_in_place_ = true;
                 std::fprintf(stderr, "strata mtp: the draft head on the Pascal Q8_0 GEMV (STRATA_MTP_Q8_SM60=1)\n");
             }
-            if (mtp_2tier_vocab_env() && !dhead_packed_in_place_) {
+            // GB10: read 65 MiB instead of 170 MiB for a base-tier Q6_K proposal.
+            // The verifier still uses the entire vocabulary. Keep custom subsets and
+            // coupled sampling (whose inverse map spans the full subset) opt-in.
+            const bool auto_tier = gb10_q4_active() && n_dvocab_ == 106299 &&
+                mtp_auto_tier(std::getenv("STRATA_MTP_2TIER_VOCAB"), dhead_plain_ && dhead_type_ == 14,
+                              !dvocab_path_.empty(), coupled_draft_env(), n_vocab_, fnv1a64(raw.data(), raw.size()));
+            if ((auto_tier || mtp_2tier_vocab_env()) && !dhead_packed_in_place_) {
                 vocab_tier_.init(dvocab_host_.data(), n_dvocab_, n_vocab_);
                 if (vocab_tier_.enabled())
-                    std::fprintf(stderr, "strata mtp: STRATA_MTP_2TIER_VOCAB=1: 2-tier draft head "
+                    std::fprintf(stderr, "strata mtp: %s: 2-tier draft head "
                                          "(tier 0: %lld tokens, tier 1: %lld tokens, 0 MiB extra VRAM)\n",
+                                 auto_tier ? "GB10 (STRATA_MTP_2TIER_VOCAB=0 disables)" : "STRATA_MTP_2TIER_VOCAB=1",
                                  (long long) vocab_tier_.n_tier1, (long long) vocab_tier_.n_total);
             }
         }
@@ -3890,6 +3899,9 @@ bool MtpDrafter::draft_slots(const BatchSlotDraft* items, int n_items, std::stri
         for (int i = 0; i < chunk; ++i) {
             const BatchSlotDraft& it = items[order[(size_t) (base + i)]];
             const int32_t d0 = ((volatile int32_t*) h_bm_out_)[i];
+            // Fused drafts always read the full subset. Keep each slot's hold
+            // current for the next round that runs on its own.
+            it.slot->vocab_tier_.step_round(it.tokens, it.keep);
             const float p0 = ((volatile float*) h_bm_prob_)[i];
             it.out_drafts[0] = d0;
             for (int j = 1; j < it.slot->max_t_ - 1; ++j) it.out_drafts[j] = 0;

@@ -59,6 +59,13 @@ public:
     int expert_d_type() const { return expert_layout_.d_type; }
     /// The prompt's length: prefill() skips the cells the attention window can never reach again.
     void set_prompt_len(int64_t n) { prompt_len_ = n; }
+    /// KV reuse skips prefill for this prefix. Rebuild the slot's tier from the
+    /// restored IDs, discarding any hold from a previous request or later turn.
+    template<class Token>
+    void restore_prompt(int64_t n, const Token* ids, int64_t reused) {
+        set_prompt_len(n);
+        vocab_tier_.note_prefill(ids, reused, 0);
+    }
     /// R9700 Phase-3 Breakthrough B: feed Target Layer 39 QSA selected cell IDs so blk.40 attends to
     /// <= 512 cells (top-K sparse + local window) constant from 4K to 128K instead of scanning 32K dense KV.
     void set_qsa_sel(const int32_t* sel_row_dev, int sel_cap) { qsa_sel_row_ = sel_row_dev; qsa_sel_cap_ = sel_cap; }
@@ -325,7 +332,7 @@ private:
     float *h_gate_ = nullptr, *m_gate_ = nullptr, *d_cum_ = nullptr;
     bool cond_disabled_ = false;
     mutable bool cs_busy_ = false;
-    // STRATA_MTP_2TIER_VOCAB=1 (opt-in): per-slot 2-tier base/full draft-vocab controller (0 extra VRAM)
+    // STRATA_MTP_2TIER_VOCAB: per-slot base/full draft vocabulary (automatic for the GB10 Qwen4 Q6_K head)
     MtpVocabTierState vocab_tier_;
     bool dhead_packed_in_place_ = false;
     int tier_rec_ = 0;

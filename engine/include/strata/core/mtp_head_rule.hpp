@@ -29,7 +29,15 @@ inline int64_t mtp_draft_vocab_tier1_count(const int32_t* ids, int64_t n) {
     return n;
 }
 
-/// Pure per-slot 2-tier draft vocabulary controller (STRATA_MTP_2TIER_VOCAB=1).
+/// Only auto-select the measured terminal/data/draft_vocab.bin (core::fnv1a64
+/// over the 106299 int32 IDs). Explicit opt-in still accepts other splits.
+inline bool mtp_auto_tier(const char* override_value, bool plain_q6, bool custom_path,
+                          bool coupled, int64_t n_vocab, uint64_t fingerprint) {
+    return override_value == nullptr && plain_q6 && !custom_path && !coupled &&
+           n_vocab == 248320 && fingerprint == 0xc15cebd4fd263c96ull;
+}
+
+/// Pure per-slot 2-tier draft vocabulary controller.
 /// Keeps Tier-0 (base prefix) active on English/code while immediately promoting to Tier-1 (full subset)
 /// for `kHoldRounds` consecutive rounds whenever any verified or prompt token lies in Tier-1 only.
 struct MtpVocabTierState {
@@ -77,7 +85,8 @@ struct MtpVocabTierState {
 
     bool enabled() const { return !tier2_mask.empty() && n_tier1 > 0 && n_tier1 < n_total; }
 
-    void note_prefill(const int32_t* tokens, int64_t n, int64_t cell0) {
+    template<class Token>
+    void note_prefill(const Token* tokens, int64_t n, int64_t cell0) {
         if (!enabled()) return;
         if (cell0 == 0) {
             hold_rounds = 0;
@@ -86,7 +95,7 @@ struct MtpVocabTierState {
         if (tokens == nullptr || n <= 0) return;
         const int64_t cap = (int64_t) tier2_mask.size();
         for (int64_t i = 0; i < n; ++i) {
-            const int32_t tok = tokens[i];
+            const auto tok = tokens[i];
             if (tok >= 0 && tok < cap && tier2_mask[(size_t) tok] != 0u) {
                 hold_rounds = kHoldRounds;
                 active_tier = 1;

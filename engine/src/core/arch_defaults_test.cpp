@@ -589,6 +589,10 @@ int main() {
         CHECK(sm12x_default_v(12, 0, false, false) && sm12x_default_v(12, 0, true, false));
         CHECK(!sm12x_default_v(12, 1, false, false));
         CHECK(sm12x_default_v(12, 1, true, false));
+        for (int t = 1; t <= 8; ++t) {
+            CHECK(gr_down_rpw_default(t, false) == (t == 1 ? 1 : 4));
+            CHECK(gr_down_rpw_default(t, true) == (t <= 2 ? 1 : t == 3 ? 2 : 4));
+        }
         CHECK(!sm12x_default_v(12, 1, true, true));
         CHECK(!sm12x_default_v(8, 6, true, false) && !sm12x_default_v(10, 0, true, false) && !sm12x_default_v(7, 5, true, false));
         CHECK(small_unr_default(12, 0) == 3 && small_unr_default(12, 1) == (kGb10SmallUnr ? 3 : 0) && small_unr_default(8, 6) == 0);

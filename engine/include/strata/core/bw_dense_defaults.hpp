@@ -11,6 +11,14 @@
 
 namespace strata {
 
+/// GB10 Qwen4: give short verify windows more blocks, keeping the fast kernel's
+/// toolkit-specific FMA order. Longer windows keep the original four rows per warp.
+constexpr int gr_down_rpw_default(int t, bool gb10_q4) {
+    if (gb10_q4 && t == 2) return 1;
+    if (gb10_q4 && t == 3) return 2;
+    return t == 1 ? 1 : 4;
+}
+
 /// STRATA_GR_V3_PF when unset (gr_down_v3 / gr_up_v3 load-ordering variants): bits 0 (gr_down batched staging loads), 2 (gr_up batched loads) and 7 (gr_down: windows of 5+ rows
 /// take 2 rows a warp with the activations read from shared memory once for both rows; bitwise the same dots, DF2-MORE: down 16.1 / 16.2 / 17.6 / 19.5 -> 13.3 / 14.1 / 14.7 / 15.6 us at T 5-8).
 inline int gr_v3_pf_default(int major, int minor) { return sm12x_default(major, minor, kGb10GrV3Pf) && !qwen_defaults_026() ? 133 : 0; }

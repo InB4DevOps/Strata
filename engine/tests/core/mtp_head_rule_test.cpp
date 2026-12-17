@@ -26,6 +26,18 @@ int main() {
     CHECK(mtp_draft_head_row_cap(q4_0, n, true) == q4_0);
     // an n_embd that is no multiple of 32 has no Q4_0 row: the head's own
     CHECK(mtp_draft_head_row_cap(iq4_xs, 2564, true) == iq4_xs);
+
+    // An override, packed head, custom path or coupled sampler must bypass automatic tiering.
+    using strata::core::mtp_auto_tier;
+    constexpr uint64_t shipped = 0xc15cebd4fd263c96ull;
+    CHECK(mtp_auto_tier(nullptr, true, false, false, 248320, shipped));
+    CHECK(!mtp_auto_tier("0", true, false, false, 248320, shipped));
+    CHECK(!mtp_auto_tier("1", true, false, false, 248320, shipped));
+    CHECK(!mtp_auto_tier(nullptr, false, false, false, 248320, shipped));
+    CHECK(!mtp_auto_tier(nullptr, true, true, false, 248320, shipped));
+    CHECK(!mtp_auto_tier(nullptr, true, false, true, 248320, shipped));
+    CHECK(!mtp_auto_tier(nullptr, true, false, false, 248321, shipped));
+    CHECK(!mtp_auto_tier(nullptr, true, false, false, 248320, shipped ^ 1));
     if (failed) { std::fprintf(stderr, "mtp_head_rule_test: %d failed\n", failed); return 1; }
     std::printf("mtp_head_rule_test: ok\n");
     return 0;

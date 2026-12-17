@@ -310,6 +310,13 @@ int main() {
               "init_shared_from isolates per-slot hysteresis state");
         check(slot2.step_round(&en_tok, 1) == 0 && st.step_round(&en_tok, 1) == 1,
               "slot 1 (Tier-1) and slot 2 (Tier-0) step independently");
+        // Server request IDs are int64_t; the slot image/checkpoint IDs are int32_t.
+        const int64_t resumed[] = {10, 250, 100};
+        slot2.step_round(&cjk_tok, 1);
+        slot2.note_prefill(resumed, 1, 0);
+        check(slot2.step_round(&en_tok, 1) == 0, "restoring an earlier prefix drops a stale slot promotion");
+        slot2.note_prefill(resumed, 3, 0);
+        check(slot2.step_round(&en_tok, 1) == 1, "a reused multilingual prefix promotes without a fresh prefill");
     }
     std::printf("%s\n", g_fail == 0 ? "window_rule_test: ok" : "window_rule_test: FAILED");
     return g_fail == 0 ? 0 : 1;
